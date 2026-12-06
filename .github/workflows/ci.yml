@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-inspect:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: BubbleChart-on-time_app_for_splunk/appserver/static/visualizations/bubblechart_on_time
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=moderate
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build and check visualization.js is up to date
+        run: |
+          npm run build
+          git diff --exit-code -- visualization.js
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install test tools
+        run: python -m pip install playwright==1.65.3 splunk-appinspect==4.4.0
+
+      - name: Render check in headless Chromium
+        run: |
+          python -m playwright install --with-deps chromium
+          python test/browser/check_render.py "$RUNNER_TEMP/screenshots"
+
+      - name: Package and run AppInspect (Splunk Cloud checks)
+        working-directory: .
+        run: |
+          pkg="$(scripts/package.sh "$RUNNER_TEMP/dist")"
+          splunk-appinspect inspect "$pkg" --mode precert --included-tags cloud \
+            --data-format json --output-file "$RUNNER_TEMP/appinspect.json"
+          python - "$RUNNER_TEMP/appinspect.json" <<'PY'
+          import json, sys
+          summary = json.load(open(sys.argv[1]))["summary"]
+          print(summary)
+          sys.exit(1 if summary.get("failure") or summary.get("error") else 0)
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bubblechart-build
+          path: |
+            ${{ runner.temp }}/screenshots
+            ${{ runner.temp }}/dist
+            ${{ runner.temp }}/appinspect.json
+          if-no-files-found: ignore

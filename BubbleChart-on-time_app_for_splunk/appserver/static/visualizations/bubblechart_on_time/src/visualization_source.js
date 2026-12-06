@@ -1,166 +1,170 @@
 /*
- * Visualization source
+ * Bubble chart with time (or any category) on the X-axis.
+ * Built with webpack into ../visualization.js as an AMD module for Splunk.
  */
-define([
-        'jquery',
-        'underscore',
-        'api/SplunkVisualizationBase',
-        'api/SplunkVisualizationUtils',
-        'chart.js/dist/Chart'
-    ],
-    function(
-            $,
-            _,
-            SplunkVisualizationBase,
-            vizUtils,
-            chartjs
-        ) {
-    // Extend from SplunkVisualizationBase
-    return SplunkVisualizationBase.extend({
-  
-        initialize: function() {
-            SplunkVisualizationBase.prototype.initialize.apply(this, arguments);
-            this.$el = $(this.el);
-            
-            chartId = this.name + "-bubblechartontime";
-            this.$el.html('<div id="' + chartId + '" class="'+this.className+'"></div><div style="width:100%;"><canvas id="canvas"></canvas></div>');
-            
-            // Initialization logic goes here
-        },
+import {
+    Chart,
+    LineController,
+    LineElement,
+    PointElement,
+    CategoryScale,
+    LinearScale,
+    Legend,
+    Tooltip
+} from 'chart.js';
 
-        // Optionally implement to format data returned from search. 
-        // The returned object will be passed to updateView as 'data'
-        formatData: function(dataSet) {
+var SplunkVisualizationBase = require('api/SplunkVisualizationBase');
+var vizUtils = require('api/SplunkVisualizationUtils');
+var bubbleData = require('./bubble_data');
 
-            var y_axis_label = "No. of Devices";
-            var normalize_radius_min = 5;
-            var normalize_radius_max = 25;
+Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale, Legend, Tooltip);
 
-            var data = dataSet['rows'];
-            var headers = dataSet['fields'];
-            var labels = [];
-            var all_data = [];
-            var all_data_min = [];
-            var all_data_max = [];
-            var no_of_col = 0;
-            var all_data_radius = [];
-            
-            _.each(data, function(row, i){
-                no_of_col = row.length;
+// Splunk's categorical palette, so colours stay the same between refreshes.
+var PALETTE = [
+    '#1e93c6', '#f2b827', '#d6563c', '#6a5c9e', '#31a35f',
+    '#ed8440', '#3863a0', '#a2cc3e', '#cc5068', '#73427f'
+];
+var LEGEND_POSITIONS = ['bottom', 'top', 'right', 'left', 'none'];
+var instanceCount = 0;
+
+function withAlpha(hex, alpha) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+}
+
+function isDarkTheme() {
+    try {
+        return typeof vizUtils.getCurrentTheme === 'function' && vizUtils.getCurrentTheme() === 'dark';
+    } catch (e) {
+        return false;
+    }
+}
+
+export default SplunkVisualizationBase.extend({
+
+    initialize: function() {
+        SplunkVisualizationBase.prototype.initialize.apply(this, arguments);
+        instanceCount += 1;
+        this.chart = null;
+        this.el.classList.add('bubblechart-on-time');
+        this.canvas = document.createElement('canvas');
+        this.canvas.id = 'bubblechart-on-time-' + instanceCount;
+        this.canvas.setAttribute('role', 'img');
+        this.canvas.setAttribute('aria-label', 'Bubble chart');
+        this.el.appendChild(this.canvas);
+    },
+
+    getInitialDataParams: function() {
+        return {
+            outputMode: SplunkVisualizationBase.ROW_MAJOR_OUTPUT_MODE,
+            count: 10000
+        };
+    },
+
+    _option: function(config, name, fallback) {
+        var ns = this.getPropertyNamespaceInfo().propertyNamespace;
+        var value = config[ns + name];
+        return value === undefined || value === null || value === '' ? fallback : value;
+    },
+
+    formatData: function(data, config) {
+        if (!data || !data.fields || data.fields.length === 0) {
+            return data;
+        }
+        try {
+            return bubbleData.buildChartData(data.fields, data.rows, {
+                minRadius: this._option(config, 'minRadius', bubbleData.DEFAULT_MIN_RADIUS),
+                maxRadius: this._option(config, 'maxRadius', bubbleData.DEFAULT_MAX_RADIUS)
             });
+        } catch (e) {
+            throw new SplunkVisualizationBase.VisualizationError(e.message);
+        }
+    },
 
-            for(i=1;i<no_of_col;i++){
-                all_data.push([]);
-                all_data_radius.push([]);
-            }
+    updateView: function(data, config) {
+        if (!data || !data.datasets) {
+            return;
+        }
+        var dark = isDarkTheme();
+        var text = dark ? '#d6d9de' : '#3c444d';
+        var grid = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        var legend = this._option(config, 'legendPosition', 'bottom');
+        if (LEGEND_POSITIONS.indexOf(legend) === -1) {
+            legend = 'bottom';
+        }
+        var yLabel = this._option(config, 'yAxisLabel', 'No. of Devices');
 
-            _.each(data, function(row, i){
-                labels.push(row[0]); // X-Axis labels from 1st row of search result
-
-                for(i=1;i<no_of_col;i++){
-                    all_data[i-1].push(row[i]);
-                }
-            });
-
-            for(i=1;i<no_of_col;i++){
-                all_data_max.push(Math.max.apply(Math,all_data[i-1]));
-            }
-
-            for(i=1;i<no_of_col;i++){
-                all_data_min.push(Math.min.apply(Math,all_data[i-1]));
-            }
-
-            _.each(data, function(row, i){
-                for(i=1;i<no_of_col;i++){
-                    normalized = (((row[i] - all_data_min[i-1])/(all_data_max[i-1] - all_data_min[i-1]))*(normalize_radius_max - normalize_radius_min)) + normalize_radius_min
-                    all_data_radius[i-1].push(normalized);
-                }
-            });
-
-            function getRandomColor() {
-                var letters = '0123456789ABCDEF'.split('');
-                var color = '#';
-                for (var i = 0; i < 6; i++ ) {
-                    color += letters[Math.floor(Math.random() * 16)];
-                }
-                return color;
-            }
-
-            var data_main = [];
-            for(i=1;i<no_of_col;i++){
-                var color = getRandomColor();
-                data_main.push({
-                    label: headers[i],
-                    data:all_data[i-1],
-                    backgroundColor: color,
-                    borderColor: color,
-                    fill: false,
-                    showLine: false,
-                    pointRadius: all_data_radius[i-1],
-                    pointHoverRadius: all_data_radius[i-1]
-                })
-            }
-
-
-            var chartData = {
-                labels:labels,
-                all_data:data_main,
-                x_axis_label:headers[0],
-                y_axis_label:y_axis_label
+        var datasets = data.datasets.map(function(series, i) {
+            var color = PALETTE[i % PALETTE.length];
+            return {
+                label: series.label,
+                data: series.data,
+                pointRadius: series.radius,
+                pointHoverRadius: series.radius.map(function(r) { return r === null ? null : r + 2; }),
+                backgroundColor: withAlpha(color, 0.55),
+                borderColor: color,
+                borderWidth: 1,
+                showLine: false
             };
-            return chartData;
-        },
-  
-        // Implement updateView to render a visualization.
-        //  'data' will be the data object returned from formatData or from the search
-        //  'config' will be the configuration property object
-        updateView: function(data, config) {
-            // Draw something here
-            var config = {
-                type: 'line',
-                data: {
-                    labels: data.labels,
-                    datasets: data.all_data,
-                },
-                options: {
-                    responsive: true,
+        });
+
+        if (this.chart) {
+            this.chart.destroy();
+        }
+        this.chart = new Chart(this.canvas, {
+            type: 'line',
+            data: { labels: data.labels, datasets: datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 300 },
+                // Room so the biggest bubbles are not cut at the edges
+                layout: { padding: Math.ceil(data.maxRadius) + 2 },
+                interaction: { mode: 'index', intersect: false },
+                color: text,
+                plugins: {
                     legend: {
-                        position: 'bottom',
+                        display: legend !== 'none',
+                        position: legend === 'none' ? 'bottom' : legend,
+                        labels: { color: text, usePointStyle: true }
                     },
-                    hover: {
-                        mode: 'index'
+                    tooltip: {
+                        callbacks: {
+                            label: function(item) {
+                                return ' ' + item.dataset.label + ': ' + item.formattedValue;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: data.xLabel, color: text },
+                        offset: true,
+                        ticks: { color: text, autoSkip: true, maxRotation: 0 },
+                        grid: { color: grid }
                     },
-                    scales: {
-                        xAxes: [{
-                            display: true,
-                            scaleLabel: {
-                                display: true,
-                                labelString: data.x_axis_label
-                            }
-                        }],
-                        yAxes: [{
-                            display: true,
-                            scaleLabel: {
-                                display: true,
-                                labelString: data.y_axis_label
-                            }
-                        }]
+                    y: {
+                        grace: '5%',
+                        title: { display: Boolean(yLabel), text: yLabel, color: text },
+                        ticks: { color: text },
+                        grid: { color: grid }
                     }
                 }
-            };
-            var ctx = document.getElementById('canvas').getContext('2d');
-            window.myLine = new Chart(ctx, config);
-        },
+            }
+        });
+    },
 
-        // Search data params
-        getInitialDataParams: function() {
-            return ({
-                outputMode: SplunkVisualizationBase.ROW_MAJOR_OUTPUT_MODE,
-                count: 10000
-            });
-        },
+    reflow: function() {
+        if (this.chart) {
+            this.chart.resize();
+        }
+    },
 
-        // Override to respond to re-sizing events
-        // reflow: function() {}
-    });
+    remove: function() {
+        if (this.chart) {
+            this.chart.destroy();
+            this.chart = null;
+        }
+        return SplunkVisualizationBase.prototype.remove.apply(this, arguments);
+    }
 });

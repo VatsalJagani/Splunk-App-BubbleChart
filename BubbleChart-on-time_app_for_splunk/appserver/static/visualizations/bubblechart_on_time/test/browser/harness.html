@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bubble chart harness</title>
+<link rel="stylesheet" href="../../visualization.css">
+<style>
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; display: grid; gap: 16px; }
+  body.dark { background: #171d21; }
+  .panel { box-sizing: border-box; height: 340px; border: 1px solid #ccd; border-radius: 6px; padding: 8px; }
+</style>
+<script>
+// Stand-ins for what Splunk provides at runtime: a tiny AMD loader and the
+// visualization API modules. Only what the visualization uses is stubbed.
+window.__theme = new URLSearchParams(location.search).get('theme') || 'light';
+document.documentElement.dataset.theme = window.__theme;
+var registry = {};
+function VisualizationError(message) { this.message = message; }
+function Base(el) { this.el = el; this.initialize.apply(this, arguments); }
+Base.prototype.initialize = function() {};
+Base.prototype.remove = function() { this.el.innerHTML = ''; return this; };
+Base.prototype.getPropertyNamespaceInfo = function() {
+  return { propertyNamespace: 'display.visualizations.custom.BubbleChart-on-time_app_for_splunk.bubblechart_on_time.' };
+};
+Base.extend = function(proto) {
+  var Parent = this;
+  function Child() { Parent.apply(this, arguments); }
+  Child.prototype = Object.create(Parent.prototype);
+  Object.assign(Child.prototype, proto);
+  return Child;
+};
+Base.ROW_MAJOR_OUTPUT_MODE = 'json_rows';
+Base.VisualizationError = VisualizationError;
+registry['api/SplunkVisualizationBase'] = Base;
+registry['api/SplunkVisualizationUtils'] = { getCurrentTheme: function() { return window.__theme; } };
+window.define = function(deps, factory) {
+  window.BubbleViz = factory.apply(null, deps.map(function(d) { return registry[d]; }));
+};
+window.define.amd = true;
+</script>
+<script src="../../visualization.js"></script>
+</head>
+<body>
+<div class="panel" id="one"></div>
+<div class="panel" id="two"></div>
+</body>
+</html>

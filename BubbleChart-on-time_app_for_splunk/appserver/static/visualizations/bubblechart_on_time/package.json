@@ -1,21 +1,22 @@
 {
   "name": "bubblechart_on_time",
-  "version": "1.0.0",
-  "description": "BubbleChart Visualization for Splunk. Default Splunk bubble chart does not allow time on X-Axis. This App can be helpful in the case where you need BubbleChart (Values in # dimensions) but you want time as one dimension.",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Splunk bubble chart visualization with time on the X-axis.",
   "main": "visualization.js",
   "scripts": {
-    "build": "$SPLUNK_HOME/bin/splunk cmd node ./node_modules/webpack/bin/webpack.js",
-    "devbuild": "$SPLUNK_HOME/bin/splunk cmd node ./node_modules/webpack/bin/webpack.js --progress",
-    "watch": "$SPLUNK_HOME/bin/splunk cmd node ./node_modules/webpack/bin/webpack.js -d --watch --progress"
+    "build": "webpack --mode production",
+    "watch": "webpack --mode development --watch",
+    "test": "node --test"
   },
-  "author": "Splunk",
+  "author": "Vatsal Jagani",
   "license": "MIT",
-  "devDependencies": {
-    "webpack": "^1.12.6"
-  },
   "dependencies": {
-    "chart.js": "^2.9.3",
-    "jquery": "^2.2.0",
-    "underscore": "^1.8.3"
+    "chart.js": "4.6.2"
+  },
+  "devDependencies": {
+    "terser-webpack-plugin": "5.6.1",
+    "webpack": "5.113.0",
+    "webpack-cli": "7.3.1"
   }
 }
