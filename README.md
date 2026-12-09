@@ -4,6 +4,11 @@ A Splunk visualization that draws bubbles over time. Splunk's built-in bubble ch
 
 ![Two bubble charts with time on the X-axis](docs/screenshot.png)
 
+## ARCHIVAL NOTE
+
+Given that Splunk is starting to deprioritize and start to deprecate Simple XML dashboards and start to migrate towards Dashboard Studio and Dashboard Studio also supports custom visualization of its own. So in future we can build a custom Viz for Bubble Chart over timechart for Dashboard Studio in a separate Repo if required. For that work we can even use [Splunk Skill - Custom Visualization Builder Skill](https://splunkbase.splunk.com/skill/custom-visualization-builder) to build that Viz faster with AI.
+
+
 ## Use it
 
 1. Install the app from the `.tar.gz` package (Apps > Manage Apps > Install app from file).
